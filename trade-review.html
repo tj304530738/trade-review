@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>交易复盘助手</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{
+  --bg:#f8f9fa;--card:#fff;--text:#1a1a2e;--sub:#6b7280;
+  --green:#059669;--red:#dc2626;--blue:#2563eb;--amber:#d97706;
+  --border:#e5e7eb;--radius:10px;--gap:12px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px;color:var(--text);background:var(--bg);min-height:100vh}
+.app{max-width:720px;margin:0 auto;padding:12px}
+
+.header{display:flex;align-items:center;justify-content:space-between;padding:8px 0 12px}
+.header h1{font-size:18px;font-weight:600}
+.header-actions{display:flex;gap:8px}
+.btn{padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--card);font-size:13px;cursor:pointer;color:var(--text);white-space:nowrap}
+.btn.active{background:var(--blue);color:#fff;border-color:var(--blue)}
+.btn-sm{padding:4px 10px;font-size:12px}
+.btn-red{color:var(--red);border-color:var(--red)}
+.btn-green{color:var(--green);border-color:var(--green)}
+.btn-blue{color:var(--blue);border-color:var(--blue)}
+
+.tabs{display:flex;gap:4px;margin-bottom:16px;background:var(--card);border-radius:8px;padding:3px}
+.tab{flex:1;text-align:center;padding:8px;border-radius:6px;font-size:13px;cursor:pointer;border:none;background:none;color:var(--sub)}
+.tab.active{background:var(--blue);color:#fff;font-weight:500}
+
+.summary-card{background:var(--card);border-radius:var(--radius);padding:16px;margin-bottom:12px}
+.summary-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.summary-item{text-align:center}
+.summary-item .label{font-size:11px;color:var(--sub);margin-bottom:4px}
+.summary-item .value{font-size:18px;font-weight:600}
+.value-red{color:var(--red)}.value-green{color:var(--green)}
+
+.section-title{font-size:13px;font-weight:600;color:var(--sub);margin:16px 0 8px;display:flex;align-items:center;justify-content:space-between}
+
+.position-card{background:var(--card);border-radius:var(--radius);padding:14px;margin-bottom:10px;border-left:3px solid var(--blue);transition:all 0.2s}
+.position-card.closed{border-left-color:var(--sub);opacity:0.7}
+.position-card.short{border-left-color:var(--red)}
+.card-top{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px}
+.card-symbol{font-size:15px;font-weight:600}
+.card-type{font-size:11px;padding:2px 8px;border-radius:10px;background:#eef2ff;color:var(--blue)}
+.card-type.futures{background:#fef3c7;color:var(--amber)}
+.card-dir{font-size:11px;font-weight:500}
+.dir-long{color:var(--red)}.dir-short{color:var(--green)}
+
+.card-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}
+.metric{padding:6px;border-radius:6px;background:var(--bg)}
+.metric .ml{font-size:10px;color:var(--sub)}
+.metric .mv{font-size:15px;font-weight:600}
+
+.card-info{font-size:12px;color:var(--sub);line-height:1.6}
+.card-info .key{color:var(--text);font-weight:500}
+
+.card-actions{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.note-box{font-size:12px;background:#fef9e7;border-radius:6px;padding:8px 10px;margin-top:8px;color:var(--amber);line-height:1.5}
+
+.trade-table{width:100%;font-size:12px;margin-top:8px;border-collapse:collapse}
+.trade-table th{text-align:left;color:var(--sub);font-weight:500;padding:4px 6px;border-bottom:1px solid var(--border);font-size:11px}
+.trade-table td{padding:4px 6px;border-bottom:1px solid var(--border)}
+.trade-action-buy{color:var(--red)}.trade-action-sell{color:var(--green)}.trade-action-add{color:var(--amber)}
+
+.modal-overlay{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.4);z-index:100;display:flex;align-items:flex-end;justify-content:center}
+.modal{background:var(--card);border-radius:16px 16px 0 0;width:100%;max-width:720px;max-height:85vh;overflow-y:auto;padding:20px}
+.modal h2{font-size:16px;font-weight:600;margin-bottom:16px}
+.form-group{margin-bottom:12px}
+.form-group label{display:block;font-size:12px;color:var(--sub);margin-bottom:4px}
+.form-group input,.form-group select,.form-group textarea{width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-size:14px;font-family:inherit}
+.form-group textarea{min-height:60px;resize:vertical}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.form-row-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+
+.chart-wrap{background:var(--card);border-radius:var(--radius);padding:16px;margin-bottom:12px}
+.chart-wrap canvas{max-height:280px}
+
+.stats-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.stat-card{background:var(--card);border-radius:var(--radius);padding:12px;text-align:center}
+.stat-card .sl{font-size:11px;color:var(--sub)}
+.stat-card .sv{font-size:20px;font-weight:600}
+.stat-grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.stat-card-4{background:var(--card);border-radius:var(--radius);padding:10px 8px;text-align:center}
+.stat-card-4 .sl{font-size:10px;color:var(--sub)}
+.stat-card-4 .sv{font-size:16px;font-weight:600}
+
+.date-nav{display:flex;align-items:center;gap:8px;margin:12px 0}
+.date-nav input[type=date]{padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-size:14px;flex:1}
+
+.collapse-btn{font-size:12px;color:var(--blue);cursor:pointer;border:none;background:none}
+.detail-section{display:none;padding-top:8px}
+.detail-section.open{display:block}
+
+.empty-state{text-align:center;padding:40px 20px;color:var(--sub)}
+.empty-state p{font-size:14px;margin-bottom:12px}
+
+/* 同步状态指示器 */
+.sync-indicator{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:middle}
+.sync-online{background:#10b981}
+.sync-offline{background:#ef4444}
+.sync-syncing{background:#f59e0b;animation:pulse 1s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.3}}
+
+@media (max-width:480px){
+  .summary-grid{grid-template-columns:repeat(2,1fr)}
+  .card-metrics{grid-template-columns:repeat(3,1fr)}
+  .stats-grid{grid-template-columns:repeat(2,1fr)}
+  .stat-grid-4{grid-template-columns:repeat(2,1fr)}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <h1>交易复盘助手 <span id="sync-dot" class="sync-indicator sync-offline" title="同步状态"></span></h1>
+    <div class="header-actions">
+      <button class="btn btn-sm" onclick="window.exportData()">导出</button>
+      <button class="btn btn-sm" onclick="document.getElementById('importFile').click()">导入</button>
+      <input type="file" id="importFile" accept=".json" style="display:none" onchange="window.importData(event)">
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="window.switchTab('daily')" id="tab-daily">每日日志</button>
+    <button class="tab" onclick="window.switchTab('weekly')" id="tab-weekly">周报</button>
+    <button class="tab" onclick="window.switchTab('monthly')" id="tab-monthly">月报</button>
+  </div>
+
+  <div id="view-daily"><div class="empty-state"><p>正在加载数据...</p></div></div>
+  <div id="view-weekly" style="display:none"></div>
+  <div id="view-monthly" style="display:none"></div>
+</div>
+
+<div class="modal-overlay" id="modal" style="display:none" onclick="if(event.target===this)window.closeModal()">
+  <div class="modal" id="modalContent"></div>
+</div>
+
+<script>
+// ===== Supabase 配置 =====
+const SUPABASE_URL = 'https://mlgnsbmhjyycgrbenxtb.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1sZ25zYm1oanl5Y2dyYmVueHRiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzk1MjI3MjcsImV4cCI6MjA5NTA5ODcyN30.yLA9WEXHL1N4v8Ut5ePvd-ijAvLhSi02PLfNERgdVD8';
+
+const STORAGE_KEY = 'trade_review_data';
+const DEFAULT_DATA = { positions: [], closedTrades: [] };
+
+var supabase = null;
+var data = JSON.parse(JSON.stringify(DEFAULT_DATA));
+var currentTab = 'daily';
+var currentDate = today();
+var currentWeekOffset = 0;
+var currentMonthOffset = 0;
+var lastSyncHash = '';
+
+// ===== 数据同步 =====
+async function loadData(){
+  if(supabase){
+    try{
+      var result = await supabase.from('app_data').select('value').eq('key','trade_review_data').maybeSingle();
+      if(!result.error && result.data && result.data.value){
+        lastSyncHash = JSON.stringify(result.data.value);
+        // 同时存到本地
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(result.data.value));
+        return result.data.value;
+      }
+    }catch(e){ console.log('云端读取失败，尝试本地数据:', e.message); }
+  }
+  // 降级到 localhost
+  try{ var d=localStorage.getItem(STORAGE_KEY); return d?JSON.parse(d):JSON.parse(JSON.stringify(DEFAULT_DATA)); }catch(e){ return JSON.parse(JSON.stringify(DEFAULT_DATA)); }
+}
+
+async function saveData(){
+  // 先存本地（始终可靠）
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  // 同步到云端
+  if(supabase){
+    updateSyncDot('syncing');
+    try{
+      var result = await supabase.from('app_data').upsert({key:'trade_review_data', value:data, updated_at:new Date().toISOString()});
+      if(!result.error){
+        lastSyncHash = JSON.stringify(data);
+        updateSyncDot('online');
+      } else {
+        updateSyncDot('offline');
+        console.log('云端同步失败，数据已保存在本地');
+      }
+    }catch(e){ updateSyncDot('offline'); console.log('云端同步失败:', e.message); }
+  }
+}
+
+function updateSyncDot(state){
+  var dot = document.getElementById('sync-dot');
+  if(!dot) return;
+  dot.className = 'sync-indicator sync-' + state;
+  dot.title = state==='online'?'云端已同步':state==='syncing'?'同步中...':'离线模式（数据仅存本地）';
+}
+
+function renderCurrentView(){
+  if(currentTab==='weekly') renderWeekly();
+  else if(currentTab==='monthly') renderMonthly();
+  else renderDaily();
+}
+
+// ===== 初始化 =====
+async function initApp(){
+  // 初始化 Supabase 客户端
+  if(window.supabase && window.supabase.createClient){
+    supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  }
+  
+  // 先验证Supabase连接
+  var cloudOk = false;
+  if(supabase){
+    try{
+      var testResult = await supabase.from('app_data').select('key').limit(1);
+      cloudOk = !testResult.error;
+    }catch(e){}
+  }
+  updateSyncDot(cloudOk?'online':'offline');
+  
+  // 加载数据
+  data = await loadData();
+  if(!data.positions) data.positions = [];
+  if(!data.closedTrades) data.closedTrades = [];
+  
+  // 实时同步：监听云端数据变化（其它设备修改时自动刷新）
+  if(supabase && cloudOk){
+    supabase.channel('data-sync')
+      .on('postgres_changes', {event:'*', schema:'public', table:'app_data', filter:'key=eq.trade_review_data'}, function(payload){
+        if(payload.new && payload.new.value){
+          var newHash = JSON.stringify(payload.new.value);
+          if(newHash !== lastSyncHash){
+            data = payload.new.value;
+            lastSyncHash = newHash;
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+            renderCurrentView();
+          }
+        }
+      })
+      .subscribe(function(status){
+        if(status==='SUBSCRIBED') updateSyncDot('online');
+      });
+  }
+  
+  renderDaily();
+}
+
+// ----- 工具箱 -----
+function today(){ return new Date().toISOString().split('T')[0]; }
+function fmt(n){ if(typeof n!=='number'||isNaN(n)) return '—'; return n>=0?'+'+n.toFixed(2):n.toFixed(2); }
+function fmtPct(n){ if(typeof n!=='number'||isNaN(n)) return '—'; return n>=0?'+'+n.toFixed(2)+'%':n.toFixed(2)+'%'; }
+function fmtMoney(n){ if(typeof n!=='number'||isNaN(n)) return '—'; var abs=Math.abs(n).toFixed(0); return n>=0?'+'+abs:'-'+abs; }
+function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
+
+// 国内期货合约乘数表
+var FUTURES_MULTIPLIER = {
+  '螺纹':10,'螺纹钢':10,'rb':10,'热卷':10,'热轧卷板':10,'hc':10,'线材':10,'wr':10,'不锈钢':5,'ss':5,
+  '铁矿':100,'铁矿石':100,'i':100,'焦炭':100,'j':100,'焦煤':60,'jm':60,
+  '豆粕':10,'m':10,'豆油':10,'y':10,'豆一':10,'a':10,'豆二':10,'b':10,'棕榈':10,'棕榈油':10,'p':10,'菜粕':10,'rm':10,'菜油':10,'oi':10,
+  '玉米':10,'c':10,'淀粉':10,'cs':10,'鸡蛋':5,'jd':5,'生猪':16,'lh':16,
+  '白糖':10,'sr':10,'棉花':5,'cf':5,'棉纱':5,'cy':5,'苹果':10,'ap':10,'红枣':5,'cj':5,'花生':5,'pk':5,
+  'pta':5,'ta':5,'甲醇':10,'ma':10,'纯碱':20,'sa':20,'玻璃':20,'fg':20,'尿素':20,'ur':20,
+  '短纤':5,'pf':5,'乙二醇':10,'eg':10,'苯乙烯':5,'eb':5,'液化气':20,'pg':20,'对二甲苯':5,'px':5,'烧碱':30,'sh':30,
+  '沥青':10,'bu':10,'燃油':10,'燃料油':10,'fu':10,'低硫燃油':10,'低硫燃料油':10,'lu':10,'原油':1000,'sc':1000,
+  '橡胶':10,'天然橡胶':10,'ru':10,'20号胶':10,'nr':10,'纸浆':10,'sp':10,'丁二烯':5,'丁二烯橡胶':5,'br':5,
+  '铜':5,'cu':5,'铝':5,'al':5,'锌':5,'zn':5,'铅':5,'pb':5,'镍':1,'ni':1,'锡':1,'sn':1,'国际铜':5,'bc':5,'氧化铝':20,'ao':20,
+  '黄金':1000,'au':1000,'白银':15,'ag':15,
+  '硅铁':5,'sf':5,'锰硅':5,'sm':5,'工业硅':5,'si':5,'碳酸锂':1,'lc':1,
+  '集运':50,'ec':50,'欧线':50,
+  'if':300,'沪深300':300,'ih':300,'上证50':300,'ic':200,'中证500':200,'im':200,'中证1000':200,
+  '五债':10000,'tf':10000,'十债':10000,'t':10000,'二债':20000,'ts':20000,'三十债':10000,'tl':10000
+};
+
+function getMultiplier(pos){
+  if(pos.type==='股票') return 100;
+  var s=pos.symbol.toLowerCase().replace(/[0-9]/g,'').trim();
+  for(var k in FUTURES_MULTIPLIER){
+    if(s===k||s.indexOf(k)>=0||k.indexOf(s)>=0) return FUTURES_MULTIPLIER[k];
+  }
+  return 10;
+}
+
+// ----- Position 辅助函数 -----
+function getTotalBuyLots(pos){ return pos.trades.filter(function(t){return t.action!=='平仓';}).reduce(function(s,t){return s+t.lots;},0); }
+function getTotalSellLots(pos){ return pos.trades.filter(function(t){return t.action==='平仓';}).reduce(function(s,t){return s+t.lots;},0); }
+function getHeldLots(pos){ return getTotalBuyLots(pos)-getTotalSellLots(pos); }
+function getAvgPrice(pos){
+  var buys=pos.trades.filter(function(t){return t.action!=='平仓';});
+  if(buys.length===0) return 0;
+  var totalCost=0,totalLots=0;
+  for(var i=0;i<buys.length;i++){ totalCost+=buys[i].price*buys[i].lots; totalLots+=buys[i].lots; }
+  return totalLots>0?totalCost/totalLots:0;
+}
+function isLong(pos){ return pos.direction==='做多'; }
+function getOpenPrice(pos){ var t=pos.trades.find(function(t){return t.action!=='平仓';}); return t?t.price:0; }
+function getStatus(pos){ return getHeldLots(pos)>0?'open':'closed'; }
+
+// 日期感知函数
+function getHeldLotsAt(pos, maxDate){
+  var total=0;
+  for(var i=0;i<pos.trades.length;i++){
+    var t=pos.trades[i];
+    if(t.date>maxDate) continue;
+    if(t.action==='平仓') total-=t.lots;
+    else total+=t.lots;
+  }
+  return total;
+}
+function getAvgPriceAt(pos, maxDate){
+  var totalCost=0, totalBuyLots=0, totalSellLots=0;
+  for(var i=0;i<pos.trades.length;i++){
+    var t=pos.trades[i];
+    if(t.date>maxDate) continue;
+    if(t.action==='平仓'){ totalSellLots+=t.lots; }
+    else { totalCost+=t.price*t.lots; totalBuyLots+=t.lots; }
+  }
+  if(totalBuyLots===0||totalBuyLots-totalSellLots<=0) return 0;
+  return totalCost/totalBuyLots;
+}
+function getLatestClosePrice(pos, maxDate){
+  if(!pos.closePrices) return null;
+  var dates=Object.keys(pos.closePrices).filter(function(d){return d<=maxDate;}).sort();
+  if(dates.length===0) return null;
+  return pos.closePrices[dates[dates.length-1]];
+}
+
+function getFloatPnL(pos, closePrice){
+  var avg=getAvgPrice(pos); var held=getHeldLots(pos); var mult=getMultiplier(pos);
+  if(held<=0||!closePrice) return 0;
+  return (isLong(pos)?(closePrice-avg)*held*mult:(avg-closePrice)*held*mult);
+}
+function getRR(pos){
+  var open=getOpenPrice(pos); var sl=pos.stopLoss; var tp=pos.takeProfit;
+  if(!open||!sl||!tp||open===sl) return null;
+  var risk=isLong(pos)?open-sl:sl-open;
+  var reward=isLong(pos)?tp-open:open-tp;
+  if(risk<=0||reward<=0) return null;
+  return reward/risk;
+}
+function getStopPct(pos){
+  var open=getOpenPrice(pos); var sl=pos.stopLoss; if(!open||!sl) return null;
+  return isLong(pos)?((open-sl)/open*100):((sl-open)/open*100);
+}
+function getTargetPct(pos){
+  var open=getOpenPrice(pos); var tp=pos.takeProfit; if(!open||!tp) return null;
+  return isLong(pos)?((tp-open)/open*100):((open-tp)/open*100);
+}
+function getPositionMarketValue(pos,closePrice){
+  var held=getHeldLots(pos); var mult=getMultiplier(pos);
+  return held>0?getAvgPrice(pos)*held*mult:0;
+}
+function sortPositions(posList){
+  return posList.slice().sort(function(a,b){
+    var sa=getStatus(a),sb=getStatus(b);
+    if(sa==='open'&&sb==='closed') return -1;
+    if(sa==='closed'&&sb==='open') return 1;
+    return new Date(b.openDate)-new Date(a.openDate);
+  });
+}
+function findPositionById(id){ for(var i=0;i<data.positions.length;i++){ if(data.positions[i].id===id) return data.positions[i]; } return null; }
+
+// ===== Daily Tab =====
+function renderDaily(){
+  var el=document.getElementById('view-daily');
+  var date=currentDate;
+  var allPos=sortPositions(data.positions);
+  
+  var openPos=allPos.filter(function(p){return getHeldLotsAt(p,date)>0;});
+
+  var totalFloat=0, totalMarket=0, missingCount=0;
+  for(var i=0;i<openPos.length;i++){
+    var p=openPos[i];
+    var held=getHeldLotsAt(p,date);
+    var avg=getAvgPriceAt(p,date);
+    var cp=getLatestClosePrice(p,date);
+    var mult=getMultiplier(p);
+    if(cp){
+      var pnl=isLong(p)?(cp-avg)*held*mult:(avg-cp)*held*mult;
+      totalFloat+=pnl;
+      totalMarket+=avg*held*mult;
+    } else {
+      missingCount++;
+      totalMarket+=avg*held*mult;
+    }
+  }
+  var todayClosed=data.closedTrades.filter(function(t){return t.closeDate===date;});
+  var todayRealized=todayClosed.reduce(function(s,t){return s+t.pnl;},0);
+  var totalPnL=totalFloat+todayRealized;
+
+  var html='<div class="date-nav"><button class="btn btn-sm" onclick="window.changeDate(-1)">前一天</button>';
+  html+='<input type="date" value="'+date+'" onchange="currentDate=this.value;window.renderDaily()">';
+  html+='<button class="btn btn-sm" onclick="window.changeDate(1)">后一天</button>';
+  html+='<button class="btn btn-sm" onclick="currentDate=today();window.renderDaily()">今天</button></div>';
+
+  html+='<div class="summary-card"><div class="summary-grid">';
+  html+='<div class="summary-item"><div class="label">当日总盈亏</div><div class="value '+(totalPnL>=0?'value-green':'value-red')+'">'+fmtMoney(totalPnL)+'</div></div>';
+  html+='<div class="summary-item"><div class="label">浮动盈亏</div><div class="value '+(totalFloat>=0?'value-green':'value-red')+'">'+fmtMoney(totalFloat)+(missingCount>0?' <span style="font-size:11px;color:var(--amber);font-weight:400">('+missingCount+'只待录入)</span>':'')+'</div></div>';
+  html+='<div class="summary-item"><div class="label">已实现盈亏</div><div class="value '+(todayRealized>=0?'value-green':'value-red')+'">'+fmtMoney(todayRealized)+'</div></div>';
+  html+='<div class="summary-item"><div class="label">持仓品种</div><div class="value">'+openPos.length+'只</div></div>';
+  html+='</div></div>';
+
+  html+='<div class="section-title">持仓品种<span><button class="btn btn-sm btn-blue" onclick="window.showAddModal()">+ 添加品种</button></span></div>';
+  if(openPos.length===0){
+    html+='<div class="empty-state"><p>暂无持仓品种</p><button class="btn btn-blue" onclick="window.showAddModal()">添加品种</button></div>';
+  } else {
+    for(var j=0;j<openPos.length;j++){ html+=renderPositionCard(openPos[j],date); }
+  }
+
+  var closedPos=allPos.filter(function(p){return getHeldLotsAt(p,date)===0 && getHeldLots(p)===0 && p.openDate<=date;});
+  var fullyClosed=allPos.filter(function(p){return getStatus(p)==='closed';});
+  for(var k=0;k<fullyClosed.length;k++){
+    if(closedPos.indexOf(fullyClosed[k])<0 && openPos.indexOf(fullyClosed[k])<0) closedPos.push(fullyClosed[k]);
+  }
+  if(closedPos.length>0){
+    html+='<div class="section-title">已清仓品种</div>';
+    for(var m=0;m<closedPos.length;m++){ html+=renderPositionCard(closedPos[m],date,true); }
+  }
+
+  if(todayClosed.length>0){
+    html+='<div class="section-title">今日平仓记录</div>';
+    html+='<table class="trade-table"><tr><th>品种</th><th>开仓日</th><th>均价</th><th>平仓价</th><th>手数</th><th>盈亏</th><th>持仓天</th></tr>';
+    for(var n=0;n<todayClosed.length;n++){
+      var t=todayClosed[n];
+      html+='<tr><td style="font-weight:500">'+t.symbol+'</td><td>'+t.openDate+'</td><td>'+t.entryAvg.toFixed(2)+'</td><td>'+t.exitPrice.toFixed(2)+'</td><td>'+t.lots+'</td><td style="color:'+(t.pnl>=0?'var(--red)':'var(--green)')+'">'+fmtMoney(t.pnl)+'</td><td>'+t.holdDays+'天</td></tr>';
+    }
+    html+='</table>';
+  }
+
+  el.innerHTML=html;
+}
+
+function renderPositionCard(pos, date, isClosed){
+  if(isClosed===undefined) isClosed=false;
+  var avg=isClosed?getAvgPrice(pos):getAvgPriceAt(pos,date);
+  var held=isClosed?getHeldLots(pos):getHeldLotsAt(pos,date);
+  var cp=isClosed?null:getLatestClosePrice(pos,date);
+  var mult=getMultiplier(pos);
+  var floatPnL=0;
+  if(cp&&!isClosed){
+    floatPnL=isLong(pos)?(cp-avg)*held*mult:(avg-cp)*held*mult;
+  }
+  var rr=getRR(pos);
+  var slPct=getStopPct(pos);
+  var tpPct=getTargetPct(pos);
+  var cls=isClosed?'closed':(isLong(pos)?'':'short');
+  var dirLabel=pos.direction==='做多'?'方向：做多 ⬆':'方向：做空 ⬇';
+
+  var html='<div class="position-card '+cls+'" id="pos-'+pos.id+'">';
+  html+='<div class="card-top"><div><span class="card-symbol">'+pos.symbol+'</span>';
+  html+='<span class="card-type '+(pos.type==='期货'?'futures':'')+'">'+pos.type+'</span></div>';
+  html+='<span class="card-dir '+(isLong(pos)?'dir-long':'dir-short')+'">'+dirLabel+'</span></div>';
+
+  html+='<div class="card-metrics">';
+  html+='<div class="metric"><div class="ml">持仓均价</div><div class="mv">'+(avg?avg.toFixed(2):'—')+'</div></div>';
+  html+='<div class="metric"><div class="ml">持仓手数</div><div class="mv">'+held+'</div></div>';
+  html+='<div class="metric"><div class="ml">盈亏比（止盈/止损）</div><div class="mv" style="color:'+(rr&&rr>=2?'var(--green)':'var(--red)')+'">'+(rr?'1:'+rr.toFixed(2):'请设置止损止盈')+'</div></div>';
+  html+='<div class="metric"><div class="ml">止损幅度</div><div class="mv" style="color:var(--red)">'+(slPct?'-'+slPct.toFixed(2)+'%':'—')+'</div></div>';
+  html+='<div class="metric"><div class="ml">盈利空间</div><div class="mv" style="color:var(--green)">'+(tpPct?'+'+tpPct.toFixed(2)+'%':'—')+'</div></div>';
+  html+='<div class="metric"><div class="ml">止损价</div><div class="mv">'+(pos.stopLoss||'—')+'</div></div>';
+  html+='<div class="metric"><div class="ml">止盈价</div><div class="mv">'+(pos.takeProfit||'—')+'</div></div>';
+  html+='</div>';
+
+  var costBasis=mult*avg*held;
+  var pnlPct=costBasis>0?(floatPnL/costBasis*100):0;
+  html+='<div class="close-price-row" style="display:flex;align-items:center;gap:8px;padding:10px 12px;margin:4px 0 8px;border-radius:8px;';
+  if(cp){
+    html+='background:'+(floatPnL>=0?'#fef2f2':'#f0fdf4')+';border:1px solid '+(floatPnL>=0?'#fecaca':'#bbf7d0')+'"';
+  } else {
+    html+='background:#f3f4f6;border:1px dashed #d1d5db"';
+  }
+  html+='>';
+  html+='<span style="font-size:12px;color:var(--sub);white-space:nowrap">当日收盘</span>';
+  html+='<input type="number" step="0.01" style="width:80px;font-size:14px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;text-align:center" placeholder="录入" value="'+(cp||'')+'" onchange="window.setClosePrice(\''+pos.id+'\',\''+date+'\',parseFloat(this.value)||0)">';
+  if(cp){
+    html+='<span style="font-weight:700;font-size:15px;color:'+(floatPnL>=0?'var(--red)':'var(--green)')+';margin-left:auto">'+fmtMoney(floatPnL)+'（'+fmtPct(pnlPct)+'）</span>';
+  } else {
+    html+='<span style="color:var(--sub);font-size:12px;margin-left:auto">录入后自动计算浮动盈亏</span>';
+  }
+  html+='</div>';
+
+  html+='<div class="card-info">';
+  html+='<span>开仓价：<span class="key">'+getOpenPrice(pos).toFixed(2)+'</span></span>&nbsp;&nbsp;';
+  html+='<span>乘数：<span class="key">'+(pos.type==='股票'?'100股/手':'×'+mult)+'</span></span>';
+  html+='</div>';
+
+  if(pos.note) html+='<div class="note-box">备注：'+pos.note+'</div>';
+
+  if(!isClosed){
+    html+='<div class="card-actions">';
+    html+='<button type="button" class="btn btn-sm btn-blue" onclick="window.showTradeModal(\''+pos.id+'\',\'补仓\')">补仓</button>';
+    html+='<button type="button" class="btn btn-sm btn-red" onclick="window.showTradeModal(\''+pos.id+'\',\'平仓\')">平仓</button>';
+    html+='<button type="button" class="btn btn-sm" onclick="window.showEditModal(\''+pos.id+'\')">编辑</button>';
+    html+='<button type="button" class="btn btn-sm" onclick="window.toggleDetail(\''+pos.id+'\')">操作记录</button>';
+    html+='<button type="button" class="btn btn-sm btn-red" onclick="window.deletePosition(\''+pos.id+'\')">删除</button>';
+    html+='</div>';
+
+    html+='<div class="detail-section" id="detail-'+pos.id+'">';
+    html+='<table class="trade-table"><tr><th>日期</th><th>时间</th><th>操作</th><th>价格</th><th>手数</th></tr>';
+    for(var ti=0;ti<pos.trades.length;ti++){
+      var t=pos.trades[ti];
+      var actCls=t.action==='开仓'?'trade-action-buy':t.action==='补仓'?'trade-action-add':'trade-action-sell';
+      html+='<tr><td>'+t.date+'</td><td>'+(t.time||'—')+'</td><td class="'+actCls+'">'+t.action+'</td><td>'+t.price.toFixed(2)+'</td><td>'+t.lots+'</td></tr>';
+    }
+    html+='</table></div>';
+  }
+
+  html+='</div>';
+  return html;
+}
+
+// ===== Modals =====
+function showAddModal(){
+  var html='<h2>添加新品种</h2>';
+  html+='<div class="form-group"><label>品种名称</label><input id="add-symbol" placeholder="例：豆粕 M2609"></div>';
+  html+='<div class="form-row">';
+  html+='<div class="form-group"><label>类型</label><select id="add-type"><option value="股票">股票</option><option value="期货">期货</option></select></div>';
+  html+='<div class="form-group"><label>方向</label><select id="add-dir"><option value="做多">做多</option><option value="做空">做空</option></select></div>';
+  html+='</div>';
+  html+='<div class="form-row-3">';
+  html+='<div class="form-group"><label>开仓价</label><input id="add-price" type="number" step="0.01"></div>';
+  html+='<div class="form-group"><label>手数</label><input id="add-lots" type="number" step="1" value="1" min="1"></div>';
+  html+='<div class="form-group"><label>止损价</label><input id="add-sl" type="number" step="0.01"></div>';
+  html+='</div>';
+  html+='<div class="form-group"><label>止盈价</label><input id="add-tp" type="number" step="0.01"></div>';
+  html+='<div class="rr-preview" id="rr-preview" style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:12px;text-align:center;margin-bottom:4px;display:none">';
+  html+='<div style="font-size:12px;color:var(--sub);margin-bottom:4px">预期盈亏比</div>';
+  html+='<div id="rr-value" style="font-size:22px;font-weight:700;color:var(--green)">—</div>';
+  html+='<div id="rr-detail" style="font-size:11px;color:var(--sub);margin-top:2px"></div>';
+  html+='</div>';
+  html+='<div class="form-group"><label>入场原因</label><textarea id="add-note" placeholder="当前趋势、级别、背驰/买卖点..."></textarea></div>';
+  html+='<div style="display:flex;gap:8px;margin-top:16px">';
+  html+='<button class="btn btn-blue" style="flex:1" onclick="window.addPosition()">确认添加</button>';
+  html+='<button class="btn" onclick="window.closeModal()">取消</button>';
+  html+='</div>';
+  document.getElementById('modalContent').innerHTML=html;
+  document.getElementById('modal').style.display='flex';
+  
+  var priceEl=document.getElementById('add-price');
+  var slEl=document.getElementById('add-sl');
+  var tpEl=document.getElementById('add-tp');
+  var dirEl=document.getElementById('add-dir');
+  var calcRR=function(){
+    var p=parseFloat(priceEl.value);
+    var s=parseFloat(slEl.value);
+    var t=parseFloat(tpEl.value);
+    var lo=dirEl.value==='做多';
+    var prev=document.getElementById('rr-preview');
+    var v=document.getElementById('rr-value');
+    var d=document.getElementById('rr-detail');
+    if(!p||!s||!t||p===s){prev.style.display='none';return;}
+    var risk=lo?p-s:s-p;
+    var reward=lo?t-p:p-t;
+    if(risk<=0||reward<=0){prev.style.display='none';return;}
+    var rr=reward/risk;
+    prev.style.display='block';
+    prev.style.background=rr>=2?'#f0fdf4':'#fef2f2';
+    prev.style.borderColor=rr>=2?'#bbf7d0':'#fecaca';
+    v.style.color=rr>=2?'var(--green)':'var(--red)';
+    v.textContent='1:'+rr.toFixed(2);
+    d.textContent='风险'+risk.toFixed(2)+' | 收益'+reward.toFixed(2)+' | '+(rr>=2?'合格':'偏低（建议≥2:1）');
+  };
+  priceEl.addEventListener('input',calcRR); slEl.addEventListener('input',calcRR); tpEl.addEventListener('input',calcRR);
+  dirEl.addEventListener('change',calcRR);
+}
+
+async function addPosition(){
+  var symbol=document.getElementById('add-symbol').value.trim();
+  if(!symbol) return alert('请输入品种名称');
+  var type=document.getElementById('add-type').value;
+  var dir=document.getElementById('add-dir').value;
+  var price=parseFloat(document.getElementById('add-price').value);
+  var lots=parseInt(document.getElementById('add-lots').value);
+  if(!price||!lots) return alert('请填写价格和手数');
+
+  var pos={
+    id:uid(),
+    symbol:symbol,type:type,direction:dir,
+    openDate:currentDate,
+    trades:[{date:currentDate,time:nowTime(),action:'开仓',price:price,lots:lots}],
+    stopLoss:parseFloat(document.getElementById('add-sl').value)||0,
+    takeProfit:parseFloat(document.getElementById('add-tp').value)||0,
+    closePrices:{},
+    note:document.getElementById('add-note').value.trim()
+  };
+  data.positions.push(pos);
+  await saveData();
+  closeModal();
+  renderDaily();
+}
+
+function showTradeModal(posId, action){
+  var pos=findPositionById(posId); if(!pos) return;
+  var held=getHeldLotsAt(pos,currentDate);
+  var avg=getAvgPriceAt(pos,currentDate);
+  var maxLots=action==='平仓'?held:999;
+  var html='<h2>'+action+' — '+pos.symbol+'</h2>';
+  html+='<div class="card-info" style="margin-bottom:12px">截至'+currentDate+'持仓：'+held+'手 | 均价：'+(avg?avg.toFixed(2):'—')+'</div>';
+  html+='<div class="form-row">';
+  html+='<div class="form-group"><label>'+action+'价</label><input id="trade-price" type="number" step="0.01"></div>';
+  html+='<div class="form-group"><label>手数</label><input id="trade-lots" type="number" step="1" value="1" min="1" max="'+maxLots+'"></div>';
+  html+='</div>';
+  html+='<div class="form-group"><label>时间</label><input id="trade-time" type="time" value="'+nowTime()+'"></div>';
+  html+='<div style="display:flex;gap:8px;margin-top:16px">';
+  html+='<button class="btn btn-blue" style="flex:1" onclick="window.doTrade(\''+posId+'\',\''+action+'\')">确认</button>';
+  html+='<button class="btn" onclick="window.closeModal()">取消</button>';
+  html+='</div>';
+  document.getElementById('modalContent').innerHTML=html;
+  document.getElementById('modal').style.display='flex';
+}
+
+async function doTrade(posId, action){
+  var pos=findPositionById(posId); if(!pos) return;
+  var price=parseFloat(document.getElementById('trade-price').value);
+  var lots=parseInt(document.getElementById('trade-lots').value);
+  if(!price||!lots) return alert('请填写完整');
+  var heldAt=getHeldLotsAt(pos,currentDate);
+  if(action==='平仓'&&lots>heldAt) return alert('平仓手数超过持仓（当前'+heldAt+'手）');
+
+  var time=document.getElementById('trade-time').value;
+  pos.trades.push({date:currentDate,time:time,action:action,price:price,lots:lots});
+
+  if(action==='平仓'){
+    var avgBefore=getAvgPriceFromTradesBeforeClose(pos.trades,pos);
+    var mult=getMultiplier(pos);
+    var floatPnL=isLong(pos)?(price-avgBefore)*lots*mult:(avgBefore-price)*lots*mult;
+    var holdDays=getHoldDays(pos,currentDate);
+    data.closedTrades.push({
+      id:uid(), positionId:pos.id,
+      symbol:pos.symbol, type:pos.type, direction:pos.direction,
+      openDate:pos.openDate, closeDate:currentDate,
+      entryAvg:avgBefore, exitPrice:price, lots:lots,
+      pnl:floatPnL,
+      pnlPct:isLong(pos)?((price-avgBefore)/avgBefore*100):((avgBefore-price)/avgBefore*100),
+      holdDays:holdDays
+    });
+  }
+
+  await saveData();
+  closeModal();
+  renderDaily();
+}
+
+function getAvgPriceFromTradesBeforeClose(trades, pos){
+  var buys=trades.filter(function(t){return t.action!=='平仓';});
+  if(buys.length===0) return 0;
+  var tc=0,tl=0;
+  for(var i=0;i<buys.length;i++){ tc+=buys[i].price*buys[i].lots; tl+=buys[i].lots; }
+  return tl>0?tc/tl:0;
+}
+
+function getHoldDays(pos, closeDate){
+  return Math.max(1,Math.ceil((new Date(closeDate)-new Date(pos.openDate))/(1000*60*60*24)));
+}
+
+function showEditModal(posId){
+  var pos=findPositionById(posId); if(!pos) return;
+  var open=getOpenPrice(pos);
+  var html='<h2>编辑 — '+pos.symbol+'</h2>';
+  html+='<div style="font-size:12px;color:var(--sub);margin-bottom:8px">开仓价：'+open.toFixed(2)+' | 方向：'+pos.direction+'</div>';
+  html+='<div class="form-row">';
+  html+='<div class="form-group"><label>止损价</label><input id="edit-sl" type="number" step="0.01" value="'+(pos.stopLoss||'')+'"></div>';
+  html+='<div class="form-group"><label>止盈价</label><input id="edit-tp" type="number" step="0.01" value="'+(pos.takeProfit||'')+'"></div>';
+  html+='</div>';
+  html+='<div class="rr-preview" id="edit-rr-preview" style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:12px;text-align:center;margin-bottom:4px;display:none">';
+  html+='<div style="font-size:12px;color:var(sub);margin-bottom:4px">预期盈亏比</div>';
+  html+='<div id="edit-rr-value" style="font-size:22px;font-weight:700;color:var(--green)">—</div>';
+  html+='<div id="edit-rr-detail" style="font-size:11px;color:var(--sub);margin-top:2px"></div>';
+  html+='</div>';
+  html+='<div class="form-group"><label>入场原因</label><textarea id="edit-note">'+(pos.note||'')+'</textarea></div>';
+  html+='<div style="display:flex;gap:8px;margin-top:16px">';
+  html+='<button class="btn btn-blue" style="flex:1" onclick="window.saveEdit(\''+posId+'\')">保存</button>';
+  html+='<button class="btn" onclick="window.closeModal()">取消</button>';
+  html+='</div>';
+  document.getElementById('modalContent').innerHTML=html;
+  document.getElementById('modal').style.display='flex';
+  var slEl=document.getElementById('edit-sl');
+  var tpEl=document.getElementById('edit-tp');
+  var isLo=pos.direction==='做多';
+  var calcRR=function(){
+    var s=parseFloat(slEl.value);
+    var t=parseFloat(tpEl.value);
+    var prev=document.getElementById('edit-rr-preview');
+    var v=document.getElementById('edit-rr-value');
+    var d=document.getElementById('edit-rr-detail');
+    if(!open||!s||!t||open===s){prev.style.display='none';return;}
+    var risk=isLo?open-s:s-open;
+    var reward=isLo?t-open:open-t;
+    if(risk<=0||reward<=0){prev.style.display='none';return;}
+    var rr=reward/risk;
+    prev.style.display='block';
+    prev.style.background=rr>=2?'#f0fdf4':'#fef2f2';
+    prev.style.borderColor=rr>=2?'#bbf7d0':'#fecaca';
+    v.style.color=rr>=2?'var(--green)':'var(--red)';
+    v.textContent='1:'+rr.toFixed(2);
+    d.textContent='风险'+risk.toFixed(2)+' | 收益'+reward.toFixed(2)+' | '+(rr>=2?'合格':'偏低（建议≥2:1）');
+  };
+  slEl.addEventListener('input',calcRR); tpEl.addEventListener('input',calcRR);
+  calcRR();
+}
+
+async function saveEdit(posId){
+  var pos=findPositionById(posId); if(!pos) return;
+  pos.stopLoss=parseFloat(document.getElementById('edit-sl').value)||0;
+  pos.takeProfit=parseFloat(document.getElementById('edit-tp').value)||0;
+  pos.note=document.getElementById('edit-note').value.trim();
+  await saveData();
+  closeModal();
+  renderDaily();
+}
+
+async function deletePosition(posId){
+  try {
+    if(!window.confirm('确认删除该品种？所有交易记录将被清除。')) return;
+    var idx=-1;
+    for(var i=0;i<data.positions.length;i++){ if(data.positions[i].id===posId){ idx=i; break; } }
+    if(idx>=0){ data.positions.splice(idx,1); }
+    data.closedTrades=data.closedTrades.filter(function(t){return t.positionId!==posId;});
+    await saveData();
+    renderDaily();
+  } catch(e){ alert('删除失败：'+e.message); }
+}
+
+async function setClosePrice(posId, date, price){
+  var pos=findPositionById(posId); if(!pos) return;
+  if(!pos.closePrices) pos.closePrices={};
+  pos.closePrices[date]=price;
+  await saveData();
+  renderDaily();
+}
+
+function toggleDetail(posId){
+  var el=document.getElementById('detail-'+posId);
+  if(el) el.classList.toggle('open');
+}
+
+function nowTime(){ var d=new Date(); return d.getHours().toString().padStart(2,'0')+':'+d.getMinutes().toString().padStart(2,'0'); }
+function closeModal(){ document.getElementById('modal').style.display='none'; }
+function changeDate(offset){ var d=new Date(currentDate); d.setDate(d.getDate()+offset); currentDate=d.toISOString().split('T')[0]; renderDaily(); }
+
+// ===== Reports =====
+function renderWeekly(){
+  var el=document.getElementById('view-weekly');
+  var now=new Date();
+  now.setDate(now.getDate()+currentWeekOffset*7);
+  var weekStart=getWeekStart(now);
+  var weekEnd=new Date(weekStart); weekEnd.setDate(weekEnd.getDate()+6);
+  var ws=fmtDate(weekStart),we=fmtDate(weekEnd);
+
+  var html='<div class="date-nav"><button class="btn btn-sm" onclick="window.currentWeekOffset--;window.renderWeekly()">上一周</button>';
+  html+='<span style="flex:1;text-align:center;font-weight:500">'+ws+' ~ '+we+'</span>';
+  html+='<button class="btn btn-sm" onclick="window.currentWeekOffset++;window.renderWeekly()">下一周</button>';
+  html+='<button class="btn btn-sm" onclick="window.currentWeekOffset=0;window.renderWeekly()">本周</button></div>';
+
+  var stats=computeStats(ws,we);
+  html+=renderStatsCards(stats);
+  html+=renderPnlChart(ws,we,'weeklyChart');
+  el.innerHTML=html;
+  setTimeout(function(){drawPnlChart(ws,we,'weeklyChart');},100);
+}
+
+function renderMonthly(){
+  var el=document.getElementById('view-monthly');
+  var now=new Date();
+  var yr=now.getFullYear(); var mo=now.getMonth()+currentMonthOffset;
+  var ms=fmtDate(new Date(yr,mo,1));
+  var me=fmtDate(new Date(yr,mo+1,0));
+  var label=yr+'年'+(mo+1)+'月';
+
+  var html='<div class="date-nav"><button class="btn btn-sm" onclick="window.currentMonthOffset--;window.renderMonthly()">上一月</button>';
+  html+='<span style="flex:1;text-align:center;font-weight:500">'+label+'（'+ms+' ~ '+me+'）</span>';
+  html+='<button class="btn btn-sm" onclick="window.currentMonthOffset++;window.renderMonthly()">下一月</button>';
+  html+='<button class="btn btn-sm" onclick="window.currentMonthOffset=0;window.renderMonthly()">本月</button></div>';
+
+  var stats=computeStats(ms,me);
+  html+=renderStatsCards(stats);
+  html+=renderPnlChart(ms,me,'monthlyChart');
+  el.innerHTML=html;
+  setTimeout(function(){drawPnlChart(ms,me,'monthlyChart');},100);
+}
+
+function computeStats(startDate,endDate){
+  var trades=data.closedTrades.filter(function(t){return t.closeDate>=startDate&&t.closeDate<=endDate;});
+  var total=trades.length;
+  var wins=trades.filter(function(t){return t.pnl>0;}).length;
+  var losses=trades.filter(function(t){return t.pnl<0;}).length;
+  var winRate=total>0?(wins/total*100):0;
+  var totalPnl=trades.reduce(function(s,t){return s+t.pnl;},0);
+  var maxWin=trades.length>0?Math.max.apply(null,trades.map(function(t){return t.pnl;})):0;
+  var maxLoss=trades.length>0?Math.min.apply(null,trades.map(function(t){return t.pnl;})):0;
+  var avgHoldDays=trades.length>0?trades.reduce(function(s,t){return s+t.holdDays;},0)/total:0;
+  var avgRR=trades.length>0?trades.reduce(function(s,t){return s+Math.abs(t.pnlPct>0?t.pnlPct/(t.pnlPct+0.01):0);},0)/total:0;
+
+  var maxDD=0,peak=0;
+  var sortedTrades=trades.slice().sort(function(a,b){return a.closeDate.localeCompare(b.closeDate);});
+  var equity=0;
+  for(var i=0;i<sortedTrades.length;i++){
+    equity+=sortedTrades[i].pnl;
+    if(equity>peak) peak=equity;
+    var dd=peak>0?(peak-equity)/peak*100:0;
+    if(dd>maxDD) maxDD=dd;
+  }
+
+  return {total:total,wins:wins,losses:losses,winRate:winRate,totalPnl:totalPnl,maxWin:maxWin,maxLoss:maxLoss,maxDD:maxDD,avgHoldDays:avgHoldDays,avgRR:avgRR};
+}
+
+function renderStatsCards(stats){
+  var html='<div class="stat-grid-4">';
+  html+='<div class="stat-card-4"><div class="sl">总交易</div><div class="sv">'+stats.total+'笔</div></div>';
+  html+='<div class="stat-card-4"><div class="sl">胜率</div><div class="sv" style="color:'+(stats.winRate>=50?'var(--green)':'var(--red)')+'">'+stats.winRate.toFixed(1)+'%</div></div>';
+  html+='<div class="stat-card-4"><div class="sl">盈亏</div><div class="sv" style="color:'+(stats.totalPnl>=0?'var(--red)':'var(--green)')+'">'+fmtMoney(stats.totalPnl)+'</div></div>';
+  html+='<div class="stat-card-4"><div class="sl">最大回撤</div><div class="sv" style="color:var(--red)">-'+stats.maxDD.toFixed(1)+'%</div></div>';
+  html+='<div class="stat-card-4"><div class="sl">最大盈利</div><div class="sv" style="color:var(--red)">'+fmtMoney(stats.maxWin)+'</div></div>';
+  html+='<div class="stat-card-4"><div class="sl">最大亏损</div><div class="sv" style="color:var(--green)">'+fmtMoney(stats.maxLoss)+'</div></div>';
+  html+='<div class="stat-card-4"><div class="sl">平均持仓</div><div class="sv">'+stats.avgHoldDays.toFixed(1)+'天</div></div>';
+  html+='<div class="stat-card-4"><div class="sl">胜/负</div><div class="sv">'+stats.wins+'/'+stats.losses+'</div></div>';
+  html+='</div>';
+  return html;
+}
+
+function renderPnlChart(startDate,endDate,chartId){
+  return '<div class="chart-wrap"><canvas id="'+chartId+'"></canvas></div>';
+}
+
+function drawPnlChart(startDate,endDate,chartId){
+  var canvas=document.getElementById(chartId); if(!canvas) return;
+  var ctx=canvas.getContext('2d');
+  if(canvas._chart) canvas._chart.destroy();
+
+  var dailyMap={};
+  var d=new Date(startDate);
+  var end=new Date(endDate);
+  while(d<=end){ var key=fmtDate(d); dailyMap[key]=0; d.setDate(d.getDate()+1); }
+
+  for(var i=0;i<data.closedTrades.length;i++){
+    var t=data.closedTrades[i];
+    if(t.closeDate>=startDate&&t.closeDate<=endDate){
+      dailyMap[t.closeDate]=(dailyMap[t.closeDate]||0)+t.pnl;
+    }
+  }
+
+  var labels=[]; var values=[]; var cumulative=[];
+  var cum=0;
+  var sorted=Object.keys(dailyMap).sort();
+  for(var j=0;j<sorted.length;j++){
+    labels.push(sorted[j].slice(5));
+    values.push(dailyMap[sorted[j]]);
+    cum+=dailyMap[sorted[j]];
+    cumulative.push(cum);
+  }
+
+  canvas._chart=new Chart(ctx,{
+    type:'bar',
+    data:{
+      labels:labels,
+      datasets:[{
+        label:'日盈亏',data:values,
+        backgroundColor:values.map(function(v){return v>=0?'rgba(220,38,38,0.6)':'rgba(5,150,105,0.6)';}),
+        borderColor:values.map(function(v){return v>=0?'#dc2626':'#059669';}),
+        borderWidth:1,borderRadius:3,order:2
+      },{
+        label:'累计盈亏',data:cumulative,
+        type:'line',borderColor:'#2563eb',borderWidth:2,pointRadius:2,
+        fill:false,tension:0.3,order:1,yAxisID:'y1'
+      }]
+    },
+    options:{
+      responsive:true,maintainAspectRatio:true,
+      plugins:{legend:{display:true,position:'bottom',labels:{boxWidth:12,font:{size:11}}}},
+      scales:{
+        x:{grid:{display:false},ticks:{font:{size:10}}},
+        y:{title:{display:true,text:'日盈亏',font:{size:10}},ticks:{font:{size:10},callback:function(v){return fmtMoney(v);}},grid:{color:'#f0f0f0'}},
+        y1:{position:'right',title:{display:true,text:'累计',font:{size:10}},ticks:{font:{size:10},callback:function(v){return fmtMoney(v);}},grid:{display:false}}
+      }
+    }
+  });
+}
+
+// ===== Tab switching =====
+function switchTab(tab){
+  currentTab=tab;
+  document.querySelectorAll('.tab').forEach(function(t){t.classList.remove('active');});
+  document.getElementById('tab-'+tab).classList.add('active');
+  document.getElementById('view-daily').style.display=tab==='daily'?'block':'none';
+  document.getElementById('view-weekly').style.display=tab==='weekly'?'block':'none';
+  document.getElementById('view-monthly').style.display=tab==='monthly'?'block':'none';
+  if(tab==='weekly') renderWeekly();
+  if(tab==='monthly') renderMonthly();
+  if(tab==='daily') renderDaily();
+}
+
+// ===== Import/Export =====
+function exportData(){
+  var blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  var a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='交易数据备份_'+today()+'.json';
+  a.click();
+}
+
+async function importData(event){
+  var file=event.target.files[0]; if(!file) return;
+  var reader=new FileReader();
+  reader.onload=async function(e){
+    try{
+      var imported=JSON.parse(e.target.result);
+      if(!imported.positions||!imported.closedTrades) throw new Error('格式错误');
+      if(!confirm('导入将覆盖当前数据，确认？')) return;
+      data=imported;
+      await saveData();
+      renderDaily();
+      alert('导入成功！');
+    }catch(err){ alert('文件格式错误，请选择正确的备份文件'); }
+  };
+  reader.readAsText(file);
+  event.target.value='';
+}
+
+// ===== Utils =====
+function getWeekStart(d){
+  var date=new Date(d);
+  var day=date.getDay();
+  var diff=date.getDate()-day+(day===0?-6:1);
+  date.setDate(diff);
+  return date;
+}
+function fmtDate(d){ return d.toISOString().split('T')[0]; }
+
+// ===== 全局函数导出 =====
+window.exportData=exportData;
+window.importData=importData;
+window.switchTab=switchTab;
+window.closeModal=closeModal;
+window.showAddModal=showAddModal;
+window.showEditModal=showEditModal;
+window.saveEdit=saveEdit;
+window.addPosition=addPosition;
+window.deletePosition=deletePosition;
+window.showTradeModal=showTradeModal;
+window.doTrade=doTrade;
+window.setClosePrice=setClosePrice;
+window.toggleDetail=toggleDetail;
+window.renderDaily=renderDaily;
+window.renderWeekly=renderWeekly;
+window.renderMonthly=renderMonthly;
+window.changeDate=changeDate;
+window.currentWeekOffset=currentWeekOffset;
+window.currentMonthOffset=currentMonthOffset;
+
+// ===== 启动 =====
+initApp();
+</script>
+</body>
+</html>
